@@ -10,19 +10,24 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: order-service-group
       auto-offset-reset: earliest
-
 server:
   port: ${SERVER_PORT:8082}
-
+  error:
+    include-message: never
+    include-stacktrace: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
 commerce:
   kafka:
     enabled: ${COMMERCE_KAFKA_ENABLED:false}

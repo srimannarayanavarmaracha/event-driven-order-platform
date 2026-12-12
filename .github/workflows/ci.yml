@@ -2,33 +2,71 @@ name: CI - Event-Driven Order Platform
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   backend-multi-module-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
-          cache: 'maven'
-      - name: Run Multi-Module Maven Tests
+          cache: maven
+      - name: Run multi-module verification
         working-directory: ./backend
-        run: chmod +x mvnw && ./mvnw test
+        run: chmod +x mvnw && ./mvnw clean verify -B
 
-  frontend-build:
+  frontend-quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '20'
-          cache: 'npm'
+          cache: npm
           cache-dependency-path: ./frontend/package-lock.json
-      - name: Build Control Plane React UI
+      - name: Install locked dependencies
         working-directory: ./frontend
-        run: npm ci && npm run build
+        run: npm ci
+      - name: Audit all frontend dependencies
+        working-directory: ./frontend
+        run: npm audit --audit-level=high
+      - name: Build frontend
+        working-directory: ./frontend
+        run: npm run build
+
+  compose-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate Compose and bootstrap script
+        run: |
+          cp .env.example .env
+          sed -i 's/replace-with-a-long-random-admin-password/ci-placeholder-admin-password-123456/g; s/replace-with-a-different-long-random-app-password/ci-placeholder-app-password-123456/g; s/replace-with-a-different-long-random-gateway-password/ci-placeholder-gateway-password-123456/g' .env
+          docker compose config --quiet
+          sh -n sql/init-app-user.sh
+
+  codeql:
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java-kotlin, javascript-typescript]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+      - uses: github/codeql-action/autobuild@v3
+      - uses: github/codeql-action/analyze@v3

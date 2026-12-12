@@ -14,5 +14,8 @@ RUN chmod +x mvnw && ./mvnw -pl ${MODULE} -am package -DskipTests -B
 FROM eclipse-temurin:21-jre
 ARG MODULE=order-service
 WORKDIR /app
-COPY --from=build /app/${MODULE}/target/*.jar app.jar
+RUN groupadd --system app && useradd --system --gid app --create-home app
+COPY --from=build --chown=app:app /app/${MODULE}/target/*.jar app.jar
+USER app
+EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

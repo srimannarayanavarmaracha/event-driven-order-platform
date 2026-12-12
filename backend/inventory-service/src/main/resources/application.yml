@@ -15,10 +15,19 @@ spring:
     consumer:
       group-id: inventory-service-group
       auto-offset-reset: earliest
-
 server:
   port: ${SERVER_PORT:8083}
-
+  error:
+    include-message: never
+    include-stacktrace: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
 commerce:
   kafka:
     enabled: ${COMMERCE_KAFKA_ENABLED:false}
