@@ -13,8 +13,8 @@ jobs:
   backend-multi-module-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -26,8 +26,8 @@ jobs:
   frontend-quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '20'
           cache: npm
@@ -35,9 +35,9 @@ jobs:
       - name: Install locked dependencies
         working-directory: ./frontend
         run: npm ci
-      - name: Audit production dependencies
+      - name: Audit all frontend dependencies
         working-directory: ./frontend
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --audit-level=high
       - name: Build frontend
         working-directory: ./frontend
         run: npm run build
@@ -45,7 +45,7 @@ jobs:
   compose-validation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Validate Compose and bootstrap script
         run: |
           cp .env.example .env
@@ -64,7 +64,7 @@ jobs:
       matrix:
         language: [java-kotlin, javascript-typescript]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: github/codeql-action/init@v3
         with:
           languages: ${{ matrix.language }}
