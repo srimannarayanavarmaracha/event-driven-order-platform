@@ -83,9 +83,7 @@ class ApiGatewayApplicationTests {
             .andExpect(status().isOk())
             .andReturn();
         Cookie csrfCookie = tokenResponse.getResponse().getCookie("XSRF-TOKEN");
-        String token = new com.fasterxml.jackson.databind.ObjectMapper()
-            .readTree(tokenResponse.getResponse().getContentAsString())
-            .get("token").asText();
+        String token = csrfCookie.getValue();
 
         mockMvc.perform(post("/api/csrf")
                 .header("Authorization", basicAuthorization())
