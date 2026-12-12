@@ -3,9 +3,7 @@ package com.sriman.commerce.inventory.domain;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "reservation_records", indexes = {
-    @Index(name = "uk_reservation_order_id", columnList = "orderId", unique = true)
-})
+@Table(name = "reservation_records")
 public class ReservationRecord {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
