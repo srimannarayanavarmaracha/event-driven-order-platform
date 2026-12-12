@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -22,13 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
-/**
- * Guarantees exactly-once order creation semantics via Idempotency-Key deduplication
- * and atomic persistence of Order + OutboxEvent in a single ACID transaction.
- */
 @Service
 public class OrderCommandService {
-
     public record CreateOrderCommand(String customerEmail, String sku, int quantity, BigDecimal unitPrice) {}
     public record CreateOrderResult(Order order, boolean replayedFromIdempotency) {}
 
@@ -37,12 +33,8 @@ public class OrderCommandService {
     private final IdempotencyRecordRepository idempotencyRepository;
     private final ObjectMapper objectMapper;
 
-    public OrderCommandService(
-        OrderRepository orderRepository,
-        OutboxEventRepository outboxRepository,
-        IdempotencyRecordRepository idempotencyRepository,
-        ObjectMapper objectMapper
-    ) {
+    public OrderCommandService(OrderRepository orderRepository, OutboxEventRepository outboxRepository,
+        IdempotencyRecordRepository idempotencyRepository, ObjectMapper objectMapper) {
         this.orderRepository = orderRepository;
         this.outboxRepository = outboxRepository;
         this.idempotencyRepository = idempotencyRepository;
@@ -51,65 +43,67 @@ public class OrderCommandService {
 
     @Transactional
     public CreateOrderResult createOrder(String idempotencyKey, CreateOrderCommand cmd) {
-        String requestHash = sha256(cmd.customerEmail() + "|" + cmd.sku() + "|" + cmd.quantity() + "|" + cmd.unitPrice());
+        String email = cmd.customerEmail().trim().toLowerCase(Locale.ROOT);
+        String sku = cmd.sku().trim().toUpperCase(Locale.ROOT);
+        BigDecimal price = cmd.unitPrice().stripTrailingZeros();
+        String requestHash = sha256(email + "|" + sku + "|" + cmd.quantity() + "|" + price.toPlainString());
+        String key = normalizeKey(idempotencyKey);
 
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            Optional<IdempotencyRecord> existing = idempotencyRepository.findById(idempotencyKey.trim());
+        if (key != null) {
+            Optional<IdempotencyRecord> existing = idempotencyRepository.findById(key);
             if (existing.isPresent()) {
-                IdempotencyRecord rec = existing.get();
-                if (!rec.getRequestHash().equals(requestHash)) {
-                    throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Idempotency-Key reused with different request payload"
-                    );
+                IdempotencyRecord record = existing.get();
+                if (!record.getRequestHash().equals(requestHash)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Idempotency-Key reused with a different request payload");
                 }
-                Order existingOrder = orderRepository.findById(rec.getOrderId())
+                Order previous = orderRepository.findById(record.getOrderId())
                     .orElseThrow(() -> new IllegalStateException("Missing order for idempotency record"));
-                return new CreateOrderResult(existingOrder, true);
+                return new CreateOrderResult(previous, true);
             }
         }
 
         Order order = new Order();
-        order.setCustomerEmail(cmd.customerEmail().trim());
-        order.setSku(cmd.sku().trim());
+        order.setCustomerEmail(email);
+        order.setSku(sku);
         order.setQuantity(cmd.quantity());
-        order.setTotalAmount(cmd.unitPrice().multiply(BigDecimal.valueOf(cmd.quantity())));
+        order.setTotalAmount(price.multiply(BigDecimal.valueOf(cmd.quantity())));
         order.setStatus(OrderStatus.PENDING_INVENTORY);
-        Order savedOrder = orderRepository.save(order);
+        Order saved = orderRepository.save(order);
 
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            IdempotencyRecord rec = new IdempotencyRecord();
-            rec.setIdempotencyKey(idempotencyKey.trim());
-            rec.setRequestHash(requestHash);
-            rec.setOrderId(savedOrder.getId());
-            idempotencyRepository.save(rec);
+        if (key != null) {
+            IdempotencyRecord record = new IdempotencyRecord();
+            record.setIdempotencyKey(key);
+            record.setRequestHash(requestHash);
+            record.setOrderId(saved.getId());
+            idempotencyRepository.saveAndFlush(record);
         }
 
-        OrderCreatedEvent event = new OrderCreatedEvent(
-            UUID.randomUUID(),
-            savedOrder.getId(),
-            savedOrder.getCustomerEmail(),
-            savedOrder.getSku(),
-            savedOrder.getQuantity(),
-            savedOrder.getTotalAmount(),
-            Instant.now()
-        );
-
+        OrderCreatedEvent event = new OrderCreatedEvent(UUID.randomUUID(), saved.getId(), saved.getCustomerEmail(),
+            saved.getSku(), saved.getQuantity(), saved.getTotalAmount(), Instant.now());
         OutboxEvent outbox = new OutboxEvent();
         outbox.setAggregateType("Order");
-        outbox.setAggregateId(String.valueOf(savedOrder.getId()));
+        outbox.setAggregateId(String.valueOf(saved.getId()));
         outbox.setTopic(KafkaTopics.ORDER_CREATED);
         outbox.setPayloadJson(objectMapper.writeValueAsString(event));
         outboxRepository.save(outbox);
-
-        return new CreateOrderResult(savedOrder, false);
+        return new CreateOrderResult(saved, false);
     }
 
-    private String sha256(String input) {
+    private String normalizeKey(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String key = raw.trim();
+        if (key.length() > 128 || !key.matches("[A-Za-z0-9._:-]{1,128}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Idempotency-Key must contain 1-128 safe ASCII characters");
+        }
+        return key;
+    }
+
+    private String sha256(String value) {
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to compute request hash", ex);
         }

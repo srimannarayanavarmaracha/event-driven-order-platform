@@ -3,6 +3,7 @@ package com.sriman.commerce.inventory.messaging;
 import com.sriman.commerce.events.*;
 import com.sriman.commerce.inventory.service.InventoryReservationService;
 import com.sriman.commerce.inventory.service.InventoryReservationService.ReservationOutcome;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -18,18 +19,13 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @ConditionalOnProperty(name = "commerce.kafka.enabled", havingValue = "true")
 public class OrderEventsConsumer {
-
     private static final Logger log = LoggerFactory.getLogger(OrderEventsConsumer.class);
-
     private final InventoryReservationService reservationService;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
-    public OrderEventsConsumer(
-        InventoryReservationService reservationService,
-        KafkaTemplate<String, String> kafkaTemplate,
-        ObjectMapper objectMapper
-    ) {
+    public OrderEventsConsumer(InventoryReservationService reservationService,
+        KafkaTemplate<String, String> kafkaTemplate, ObjectMapper objectMapper) {
         this.reservationService = reservationService;
         this.kafkaTemplate = kafkaTemplate;
         this.objectMapper = objectMapper;
@@ -40,24 +36,22 @@ public class OrderEventsConsumer {
     public void onOrderCreated(String payload) throws Exception {
         OrderCreatedEvent event = objectMapper.readValue(payload, OrderCreatedEvent.class);
         ReservationOutcome outcome = reservationService.reserveStock(event.sku(), event.quantity());
-
         if (outcome.reserved()) {
-            InventoryReservedEvent reserved = new InventoryReservedEvent(
-                UUID.randomUUID(), event.orderId(), event.sku(), event.quantity(), Instant.now()
-            );
+            InventoryReservedEvent response = new InventoryReservedEvent(
+                UUID.randomUUID(), event.orderId(), event.sku(), event.quantity(), Instant.now());
             kafkaTemplate.send(KafkaTopics.INVENTORY_RESERVED, String.valueOf(event.orderId()),
-                objectMapper.writeValueAsString(reserved));
+                objectMapper.writeValueAsString(response)).get();
         } else {
-            InventoryRejectedEvent rejected = new InventoryRejectedEvent(
-                UUID.randomUUID(), event.orderId(), event.sku(), outcome.reason(), Instant.now()
-            );
+            InventoryRejectedEvent response = new InventoryRejectedEvent(
+                UUID.randomUUID(), event.orderId(), event.sku(), outcome.reason(), Instant.now());
             kafkaTemplate.send(KafkaTopics.INVENTORY_REJECTED, String.valueOf(event.orderId()),
-                objectMapper.writeValueAsString(rejected));
+                objectMapper.writeValueAsString(response)).get();
         }
     }
 
     @DltHandler
     public void handleDlq(String payload) {
-        log.error("Moved poisoned order event to DLQ: {}", payload);
+        log.error("Order event moved to DLQ; payloadBytes={}",
+            payload.getBytes(StandardCharsets.UTF_8).length);
     }
 }

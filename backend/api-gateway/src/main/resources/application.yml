@@ -14,12 +14,20 @@ spring:
               uri: ${INVENTORY_SERVICE_URL:http://localhost:8083}
               predicates:
                 - Path=/api/v1/inventory/**
-
+security:
+  operator:
+    username: ${GATEWAY_ADMIN_USERNAME:operator}
+    password: ${GATEWAY_ADMIN_PASSWORD}
 server:
   port: ${SERVER_PORT:8084}
-
+  error:
+    include-message: never
+    include-stacktrace: never
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,gateway
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
