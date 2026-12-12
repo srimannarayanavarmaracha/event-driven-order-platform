@@ -2,10 +2,11 @@ package com.srimannarayana.commerce.gateway;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,56 +17,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import jakarta.servlet.http.Cookie;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest(properties = {
     "security.operator.username=test-operator",
     "security.operator.password=test-password-long-enough"
-
-    @Test
-    void csrfTokenEndpointRequiresOperatorAuthentication() throws Exception {
-        mockMvc.perform(get("/api/csrf")).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void authenticatedOperatorReceivesCsrfCookieAndToken() throws Exception {
-        String credentials = Base64.getEncoder().encodeToString(
-            "test-operator:test-password-long-enough".getBytes(StandardCharsets.UTF_8));
-        mockMvc.perform(get("/api/csrf").header("Authorization", "Basic " + credentials))
-            .andExpect(status().isOk())
-            .andExpect(cookie().exists("XSRF-TOKEN"))
-            .andExpect(jsonPath("$.token").isNotEmpty());
-    }
-
-    @Test
-    void unsafeRequestsWithoutCsrfTokenAreForbidden() throws Exception {
-        String credentials = Base64.getEncoder().encodeToString(
-            "test-operator:test-password-long-enough".getBytes(StandardCharsets.UTF_8));
-        mockMvc.perform(post("/api/csrf").header("Authorization", "Basic " + credentials))
-            .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void validCsrfCookieAndHeaderPassCsrfValidation() throws Exception {
-        String credentials = Base64.getEncoder().encodeToString(
-            "test-operator:test-password-long-enough".getBytes(StandardCharsets.UTF_8));
-        String authorization = "Basic " + credentials;
-        MvcResult tokenResponse = mockMvc.perform(get("/api/csrf").header("Authorization", authorization))
-            .andExpect(status().isOk())
-            .andReturn();
-        Cookie csrfCookie = tokenResponse.getResponse().getCookie("XSRF-TOKEN");
-        String token = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
-            .readTree(tokenResponse.getResponse().getContentAsString()).get("token").asText();
-
-        mockMvc.perform(post("/api/csrf")
-                .header("Authorization", authorization)
-                .header("X-XSRF-TOKEN", token)
-                .cookie(csrfCookie))
-            .andExpect(status().isMethodNotAllowed());
-    }
-
 })
 class ApiGatewayApplicationTests {
     @Autowired
@@ -96,9 +53,50 @@ class ApiGatewayApplicationTests {
 
     @Test
     void validOperatorCanAccessOperationalEndpoints() throws Exception {
+        mockMvc.perform(get("/actuator/info").header("Authorization", basicAuthorization()))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    void csrfTokenEndpointRequiresOperatorAuthentication() throws Exception {
+        mockMvc.perform(get("/api/csrf")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void authenticatedOperatorReceivesCsrfCookieAndToken() throws Exception {
+        mockMvc.perform(get("/api/csrf").header("Authorization", basicAuthorization()))
+            .andExpect(status().isOk())
+            .andExpect(cookie().exists("XSRF-TOKEN"))
+            .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    void unsafeRequestsWithoutCsrfTokenAreForbidden() throws Exception {
+        mockMvc.perform(post("/api/csrf").header("Authorization", basicAuthorization()))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void validCsrfCookieAndHeaderPassCsrfValidation() throws Exception {
+        MvcResult tokenResponse = mockMvc.perform(get("/api/csrf")
+                .header("Authorization", basicAuthorization()))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie csrfCookie = tokenResponse.getResponse().getCookie("XSRF-TOKEN");
+        String token = new com.fasterxml.jackson.databind.ObjectMapper()
+            .readTree(tokenResponse.getResponse().getContentAsString())
+            .get("token").asText();
+
+        mockMvc.perform(post("/api/csrf")
+                .header("Authorization", basicAuthorization())
+                .header("X-XSRF-TOKEN", token)
+                .cookie(csrfCookie))
+            .andExpect(status().isMethodNotAllowed());
+    }
+
+    private String basicAuthorization() {
         String credentials = Base64.getEncoder().encodeToString(
             "test-operator:test-password-long-enough".getBytes(StandardCharsets.UTF_8));
-        mockMvc.perform(get("/actuator/info").header("Authorization", "Basic " + credentials))
-            .andExpect(status().isOk());
+        return "Basic " + credentials;
     }
 }
