@@ -41,6 +41,7 @@ export default function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [connected, setConnected] = useState(false);
+  const [csrfToken, setCsrfToken] = useState('');
   const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -49,6 +50,10 @@ export default function App() {
   async function apiFetch(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
     headers.set('Authorization', authorization);
+    const method = (init.method || 'GET').toUpperCase();
+    if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method) && csrfToken) {
+      headers.set('X-XSRF-TOKEN', csrfToken);
+    }
     return fetch(`${API_BASE}${path}`, { ...init, headers });
   }
 
@@ -60,6 +65,7 @@ export default function App() {
     ]);
     if ([inventoryResponse, ordersResponse, outboxResponse].some((response) => response.status === 401)) {
       setConnected(false);
+      setCsrfToken('');
       setAuthError('Authentication failed. Check the gateway operator credentials.');
       throw new Error('Authentication required');
     }
@@ -83,14 +89,34 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  function connect(e: React.FormEvent) {
+  async function connect(e: React.FormEvent) {
     e.preventDefault();
     setAuthError('');
-    setConnected(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/csrf`, {
+        headers: { Authorization: `Basic ${btoa(`${username}:${password}`)}` }
+      });
+      if (!response.ok) {
+        throw new Error(response.status === 401
+          ? 'Authentication failed. Check the gateway operator credentials.'
+          : `Unable to initialize secure session (HTTP ${response.status}).`);
+      }
+      const payload = await response.json() as { token?: string };
+      if (!payload.token) {
+        throw new Error('The gateway did not issue a CSRF token.');
+      }
+      setCsrfToken(payload.token);
+      setConnected(true);
+    } catch (error) {
+      setConnected(false);
+      setCsrfToken('');
+      setAuthError(error instanceof Error ? error.message : 'Unable to connect securely.');
+    }
   }
 
   function disconnect() {
     setConnected(false);
+    setCsrfToken('');
     setUsername('');
     setPassword('');
     setInventory([]);

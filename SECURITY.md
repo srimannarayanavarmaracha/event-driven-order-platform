@@ -11,6 +11,7 @@ Use GitHub's private vulnerability reporting feature when available. Do not publ
 ## Current Security Boundaries
 
 - Browser/API requests are authenticated at the gateway using one operator account.
+- CSRF protection is enabled. The gateway issues a token from an authenticated same-origin endpoint, stores it in a SameSite=Strict cookie, and validates the matching `X-XSRF-TOKEN` header on unsafe methods.
 - Order and inventory services are reachable only on private Compose networks; their ports are not published to the host.
 - PostgreSQL application access uses a separate login from the bootstrap superuser.
 - Kafka is plaintext and intended only for the isolated local Compose network.

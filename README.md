@@ -36,6 +36,7 @@ flowchart LR
 ## Security Model
 
 - All browser/API traffic passes through the API gateway and requires HTTP Basic authentication with a dedicated operator account.
+- Browser state-changing requests require a token issued through an authenticated same-origin endpoint; the token is stored in a SameSite=Strict, JavaScript-readable CSRF cookie and echoed in `X-XSRF-TOKEN`. Credentials and tokens remain in page memory; no session cookie is used.
 - The configured password is BCrypt-encoded in memory. Provide a unique password of at least 16 characters through `GATEWAY_ADMIN_PASSWORD`; never commit `.env`.
 - Order and inventory service ports are not published to the host. PostgreSQL is bound to loopback for local administration; Kafka is not host-published.
 - PostgreSQL bootstrap credentials are separate from the application login created on first database initialization.
