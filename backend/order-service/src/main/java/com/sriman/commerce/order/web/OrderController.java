@@ -24,7 +24,7 @@ public class OrderController {
         @NotBlank @Email @Size(max = 150) String customerEmail,
         @NotBlank @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}") String sku,
         @Min(1) @Max(10000) int quantity,
-        @NotNull @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal unitPrice
+        @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2) BigDecimal unitPrice
     ) {}
 
     public record OutboxEventView(UUID id, String aggregateId, String topic, boolean published,

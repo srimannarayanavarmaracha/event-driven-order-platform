@@ -42,11 +42,13 @@ public class OrderCommandService {
     }
 
     @Transactional
-    public CreateOrderResult createOrder(String idempotencyKey, CreateOrderCommand cmd) {
+    public synchronized CreateOrderResult createOrder(String idempotencyKey, CreateOrderCommand cmd) {
         String email = cmd.customerEmail().trim().toLowerCase(Locale.ROOT);
         String sku = cmd.sku().trim().toUpperCase(Locale.ROOT);
         BigDecimal price = cmd.unitPrice().stripTrailingZeros();
-        String requestHash = sha256(email + "|" + sku + "|" + cmd.quantity() + "|" + price.toPlainString());
+        String canonicalRequest = objectMapper.writeValueAsString(
+            new CreateOrderCommand(email, sku, cmd.quantity(), price));
+        String requestHash = sha256(canonicalRequest);
         String key = normalizeKey(idempotencyKey);
 
         if (key != null) {

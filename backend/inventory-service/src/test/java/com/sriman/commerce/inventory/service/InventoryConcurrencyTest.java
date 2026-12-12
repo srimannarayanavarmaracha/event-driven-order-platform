@@ -15,10 +15,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
 class InventoryConcurrencyTest {
-
     @Autowired
     private InventoryReservationService reservationService;
-
     @Autowired
     private InventoryItemRepository repository;
 
@@ -47,7 +45,7 @@ class InventoryConcurrencyTest {
                     if (reservationService.reserveStock("CONCURRENT-SKU-1", 1).reserved()) {
                         successCount.incrementAndGet();
                     }
-                } catch (InterruptedException e) {
+                } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 }
             }));
@@ -55,14 +53,32 @@ class InventoryConcurrencyTest {
 
         ready.await(5, TimeUnit.SECONDS);
         start.countDown();
-        for (Future<?> f : futures) {
-            f.get(10, TimeUnit.SECONDS);
-        }
+        for (Future<?> future : futures) future.get(10, TimeUnit.SECONDS);
         pool.shutdown();
 
         InventoryItem updated = repository.findBySku("CONCURRENT-SKU-1").orElseThrow();
-        assertEquals(5, successCount.get(), "Exactly 5 concurrent reservations must succeed");
+        assertEquals(5, successCount.get());
         assertEquals(0, updated.getAvailableQty());
         assertEquals(5, updated.getReservedQty());
+    }
+
+    @Test
+    void redeliveredOrderEventMustNotReserveInventoryTwice() {
+        InventoryItem item = new InventoryItem();
+        item.setSku("IDEMPOTENT-SKU-1");
+        item.setProductName("Idempotency Test SKU");
+        item.setAvailableQty(10);
+        item.setReservedQty(0);
+        item.setUnitPrice(new BigDecimal("10.00"));
+        repository.save(item);
+
+        var first = reservationService.reserveForOrder(90001L, "IDEMPOTENT-SKU-1", 3);
+        var replay = reservationService.reserveForOrder(90001L, "IDEMPOTENT-SKU-1", 3);
+
+        assertTrue(first.reserved());
+        assertEquals(first, replay);
+        InventoryItem updated = repository.findBySku("IDEMPOTENT-SKU-1").orElseThrow();
+        assertEquals(7, updated.getAvailableQty());
+        assertEquals(3, updated.getReservedQty());
     }
 }

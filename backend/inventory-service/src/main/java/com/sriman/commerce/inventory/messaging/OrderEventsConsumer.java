@@ -35,7 +35,8 @@ public class OrderEventsConsumer {
     @KafkaListener(topics = KafkaTopics.ORDER_CREATED, groupId = "inventory-service-group")
     public void onOrderCreated(String payload) throws Exception {
         OrderCreatedEvent event = objectMapper.readValue(payload, OrderCreatedEvent.class);
-        ReservationOutcome outcome = reservationService.reserveStock(event.sku(), event.quantity());
+        ReservationOutcome outcome = reservationService.reserveForOrder(
+            event.orderId(), event.sku(), event.quantity());
         if (outcome.reserved()) {
             InventoryReservedEvent response = new InventoryReservedEvent(
                 UUID.randomUUID(), event.orderId(), event.sku(), event.quantity(), Instant.now());
