@@ -53,11 +53,7 @@ public class InventoryReservationService {
             try {
                 ReservationOutcome outcome = txTemplate.execute(status -> {
                     var previous = reservationRepository.findByOrderId(orderId);
-                    if (previous.isPresent()) {
-                        ReservationRecord record = previous.get();
-                        return new ReservationOutcome(record.isReserved(), record.getReason(),
-                            record.getRemainingAvailable());
-                    }
+                    if (previous.isPresent()) return toOutcome(previous.get());
 
                     ReservationOutcome result = doReserve(sku, quantity);
                     ReservationRecord record = new ReservationRecord();
@@ -73,12 +69,17 @@ public class InventoryReservationService {
                 if (outcome != null) return outcome;
             } catch (ObjectOptimisticLockingFailureException | OptimisticLockException |
                      DataIntegrityViolationException ex) {
-                if (attempt == MAX_RETRIES) {
-                    return new ReservationOutcome(false, "Reservation contention retry budget exceeded", 0);
-                }
+                // A competing delivery may have committed the unique order reservation.
+                var committed = reservationRepository.findByOrderId(orderId);
+                if (committed.isPresent()) return toOutcome(committed.get());
+                if (attempt == MAX_RETRIES) throw ex;
             }
         }
         return new ReservationOutcome(false, "Reservation failed", 0);
+    }
+
+    private ReservationOutcome toOutcome(ReservationRecord record) {
+        return new ReservationOutcome(record.isReserved(), record.getReason(), record.getRemainingAvailable());
     }
 
     private ReservationOutcome doReserve(String sku, int quantity) {
